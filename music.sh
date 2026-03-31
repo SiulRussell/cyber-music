@@ -1,90 +1,233 @@
+#!/data/data/com.termux/files/usr/bin/bash 2>/dev/null || true
 #!/bin/bash
 
-# --- CONFIGURACIÓN DE SEÑALES Y LIMPIEZA ---
-TEMP_FILE="/tmp/cyber_music_$(date +%s)"
-trap "rm -f $TEMP_FILE; echo -e '\n${C_ALERTA}🔌 DESCONECTADO${RESET}'; exit" INT TERM
+# ===============================
+# CYBER MUSIC v15 (UNIVERSAL)
+# Linux / WSL / Termux
+# ===============================
 
-# --- PALETA DE COLORES CYBERPUNK ---
-C_BORDE="\e[38;5;24m" C_TITULO="\e[38;5;75m" C_ACCENT="\e[38;5;111m"
-C_INFO="\e[38;5;255m" C_ALERTA="\e[38;5;210m" BLINK="\e[5m" RESET="\e[0m"
+TEMP_FILE="/tmp/cyber_music_$$"
+DOWNLOAD_FILE="${TMPDIR:-/tmp}/cyber_cache_$$.mp3"
 
-# --- VERIFICACIÓN DE DEPENDENCIAS ---
-for cmd in yt-dlp mpv; do
-    if ! command -v $cmd &> /dev/null; then
-            echo -e "${C_ALERTA}Error: '$cmd' no está instalado.${RESET}"
-                    exit 1
-                        fi
-                        done
+cleanup() {
+    rm -f "$TEMP_FILE" "$DOWNLOAD_FILE"
+    echo -e '\n🔌 DESCONECTADO'
+    exit
+}
+trap cleanup INT TERM
 
-                        intro() {
-                            clear
-                                local logo=(" ▄▄·  ▄▄▄ .▄▄▄  ▄▄▄ .▄▄▄  " "▐█ ▌▪▐█▐█ .·▀▄ █·▀▄.▀·▀▄ █·" "██ ▄▄▐█▐█▀▀  ▐▀▀▄ ▐▀▀▪▄▐▀▀▄ " "▐███▌▐█▐█▄▄▌▐█•█▌▐█▄▄▌▐█•█▌" "·▀▀▀ ▀ ▀▀▀ .▀  ▀ ▀▀▀ .▀  ▀ ")
-                                    for line in "${logo[@]}"; do echo -e "${C_TITULO}${line}${RESET}"; sleep 0.04; done
-                                        echo -ne "\n${C_BORDE} [ SINCRONIZANDO ENLACE ] ${C_ACCENT}"
-                                            for i in {1..30}; do echo -ne "▰"; sleep 0.01; done
-                                                echo -e " ${C_INFO}OK${RESET}"
-                                                }
+# --- COLORES ---
+C_BORDE="\e[38;5;24m"
+C_TITULO="\e[38;5;75m"
+C_ACCENT="\e[38;5;111m"
+C_INFO="\e[38;5;255m"
+C_ALERTA="\e[38;5;210m"
+C_OK="\e[38;5;114m"
+RESET="\e[0m"
 
-                                                animar() {
-                                                    local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
-                                                        while kill -0 $1 2>/dev/null; do
-                                                                for f in "${frames[@]}"; do 
-                                                                            echo -ne "  ${C_ACCENT}${f} ${C_INFO}Rastreando señal...${RESET}\r"
-                                                                                        sleep 0.08
-                                                                                                done
-                                                                                                    done
-                                                                                                    }
+# --- DETECTAR ENTORNO ---
+detectar_entorno() {
+    if [ -d "/data/data/com.termux" ]; then
+        ENTORNO="termux"
+    elif grep -qi microsoft /proc/version 2>/dev/null; then
+        ENTORNO="wsl"
+    else
+        ENTORNO="linux"
+    fi
+}
 
-                                                                                                    mostrar_menu() {
-                                                                                                        clear
-                                                                                                            echo -e "${C_TITULO}  💓  ▄▄·  ▄▄▄ .▄▄▄  ▄▄▄ .▄▄▄  ${RESET}"
-                                                                                                                echo -e "${C_BORDE}┌──────────────────────────────────────────────────────────────────┐${RESET}"
-                                                                                                                    echo -e "${C_BORDE}│${RESET}  ${C_TITULO}ESTADO:${RESET} ${C_INFO}${BLINK}● TRANSMITIENDO${RESET}  ${C_BORDE}│${RESET}  ${C_TITULO}NODO:${RESET} ${C_INFO}REMOTO${RESET}    ${C_BORDE}│${RESET}  ${C_TITULO}v9.9${RESET}  ${C_BORDE}│${RESET}"
-                                                                                                                        echo -e "${C_BORDE}├──────────────────────────────────────────────────────────────────┴┐${RESET}"
-                                                                                                                            echo -e "  ${C_TITULO}» DECODIFICANDO:${RESET} ${C_INFO}${1:-ESPERANDO ENTRADA...}${RESET}"
-                                                                                                                                echo -e "  ${C_BORDE}───────────────────────────────────────────────────────────────────${RESET}"
-                                                                                                                                    echo -e "  ${C_ACCENT}⌨  CONTROLES:${RESET} [${C_INFO}ESPACIO${RESET}] Pausa | [${C_INFO}9/0${RESET}] Vol | [${C_INFO}Q${RESET}] Siguiente"
-                                                                                                                                        echo -e "${C_BORDE}└───────────────────────────────────────────────────────────────────┘${RESET}"
-                                                                                                                                        }
+detectar_entorno
 
-                                                                                                                                        intro
-                                                                                                                                        BUSQUEDA="$*"
+# --- AUDIO OUTPUT ---
+MPV_CMD="mpv"
 
-                                                                                                                                        while true; do
-                                                                                                                                            if [ -z "$BUSQUEDA" ]; then
-                                                                                                                                                    echo -ne "\n  ${C_TITULO}📡 BUSCAR PISTA: ${C_ACCENT}❯ ${RESET}"
-                                                                                                                                                            read -r BUSQUEDA
-                                                                                                                                                                    [[ -z "$BUSQUEDA" ]] && continue
-                                                                                                                                                                        fi
+detectar_audio_output() {
+    case "$ENTORNO" in
+        termux)
+            MPV_AO="opensles"
+            ;;
+        wsl)
+            if [ -x "/mnt/c/Program Files/MPV Player/mpv.exe" ]; then
+                MPV_CMD="/mnt/c/Program Files/MPV Player/mpv.exe"
+            fi
+            MPV_AO="sdl"
+            ;;
+        linux)
+            if command -v pipewire &>/dev/null && pipewire --version &>/dev/null 2>&1; then
+                MPV_AO="pipewire"
+            elif command -v pactl &>/dev/null && pactl info &>/dev/null 2>&1; then
+                MPV_AO="pulse"
+            elif command -v aplay &>/dev/null; then
+                MPV_AO="alsa"
+            else
+                MPV_AO=""
+            fi
+            ;;
+    esac
+}
 
-                                                                                                                                                                            # Búsqueda en segundo plano usando el archivo temporal seguro
-                                                                                                                                                                                (yt-dlp --default-search "ytsearch1" --get-title --get-url --format "bestaudio" --quiet --no-check-certificates "$BUSQUEDA" > "$TEMP_FILE" 2>/dev/null) &
+detectar_audio_output
 
-                                                                                                                                                                                        animar $!
+# --- DEPENDENCIAS ---
+check_deps() {
+    local missing=()
+    if ! command -v yt-dlp &>/dev/null; then
+        missing+=("yt-dlp")
+    fi
+    if ! command -v mpv &>/dev/null && [ ! -x "/mnt/c/Program Files/MPV Player/mpv.exe" ]; then
+        missing+=("mpv")
+    fi
 
-                                                                                                                                                                                                if [ -s "$TEMP_FILE" ]; then
-                                                                                                                                                                                                        TITULO=$(sed -n '1p' "$TEMP_FILE")
-                                                                                                                                                                                                                URL=$(sed -n '2p' "$TEMP_FILE")
-                                                                                                                                                                                                                        rm -f "$TEMP_FILE"
+    if [ ${#missing[@]} -gt 0 ]; then
+        echo -e "${C_ALERTA}Faltan dependencias: ${missing[*]}${RESET}"
+        case "$ENTORNO" in
+            termux)
+                echo -e "${C_INFO}Instala con: pkg install ${missing[*]}${RESET}"
+                ;;
+            linux|wsl)
+                echo -e "${C_INFO}Instala con: sudo apt install ${missing[*]}${RESET}"
+                echo -e "${C_INFO}En Arch: sudo pacman -S ${missing[*]}${RESET}"
+                ;;
+        esac
+        exit 1
+    fi
+}
 
-                                                                                                                                                                                                                                mostrar_menu "$TITULO"
-                                                                                                                                                                                                                                        echo -e "  ${C_ACCENT}📶 ENLACE ESTABLECIDO${RESET}"
-                                                                                                                                                                                                                                                echo -e "  ${C_BORDE}Inyectando flujo de audio...${RESET}\n"
+check_deps
 
-                                                                                                                                                                                                                                                                mpv "$URL" --no-video --audio-buffer=0.5 --no-audio-display \
-                                                                                                                                                                                                                                                                            --term-osd-bar-chars="──╼" \
-                                                                                                                                                                                                                                                                                        --term-osd-bar \
-                                                                                                                                                                                                                                                                                                    --term-status-msg="\n  ${C_ACCENT}⌬ STREAM: ${C_INFO}\${time-pos} ${C_BORDE}⧸ ${C_INFO}\${duration}  ${C_BORDE}[${C_TITULO} \${percent-pos}% ${C_BORDE}] \n  ${C_BORDE}  CONTROL: ${C_ACCENT}VOL \${volume}%  ${C_BORDE}⬡ ${C_TITULO}\${?pause:${C_ALERTA}DETENIDO}${C_TITULO}\${!pause:REPRODUCIENDO...}${RESET}"
+# --- CONSTRUIR ARGS DE YT-DLP ---
+build_ytdlp_args() {
+    YTDLP_EXTRA_ARGS=()
+    if command -v node &>/dev/null; then
+        YTDLP_EXTRA_ARGS+=(--js-runtimes node)
+    fi
+    YTDLP_EXTRA_ARGS+=(--remote-components ejs:github)
+    YTDLP_EXTRA_ARGS+=(--extractor-args "youtube:player_client=web,web_embedded")
+}
 
-                                                                                                                                                                                                                                                                                                                    clear
-                                                                                                                                                                                                                                                                                                                            mostrar_menu "TERMINADO"
-                                                                                                                                                                                                                                                                                                                                else
-                                                                                                                                                                                                                                                                                                                                        mostrar_menu "ERROR_DE_SEÑAL"
-                                                                                                                                                                                                                                                                                                                                                echo -e "  ${C_ALERTA}✖ EL OBJETIVO NO RESPONDE EN LA RED O NO SE ENCONTRÓ${RESET}"
-                                                                                                                                                                                                                                                                                                                                                        rm -f "$TEMP_FILE"
-                                                                                                                                                                                                                                                                                                                                                            fi
+build_ytdlp_args
 
-                                                                                                                                                                                                                                                                                                                                                                echo -ne "\n  ${C_TITULO}🛰️ ¿SIGUIENTE OBJETIVO? ${C_ACCENT}❯ ${RESET}"
-                                                                                                                                                                                                                                                                                                                                                                    read -r BUSQUEDA
-                                                                                                                                                                                                                                                                                                                                                                    done
-                                                                                                                                                                                                                                                                                                                                                                    
+# --- CONSTRUIR ARGS DE MPV ---
+build_mpv_args() {
+    MPV_ARGS=(--no-video --volume=100)
+    if [ "$MPV_CMD" = "mpv" ]; then
+        if [ -n "$MPV_AO" ]; then
+            MPV_ARGS+=(--ao="$MPV_AO")
+        fi
+        if [ "$ENTORNO" = "wsl" ]; then
+            MPV_ARGS+=(--audio-buffer=10.0 --demuxer-max-bytes=50MiB --demuxer-readahead-secs=30)
+            MPV_ARGS+=(--audio-format=s16)
+        fi
+    fi
+}
+
+build_mpv_args
+
+# --- FUNCIONES ---
+
+mostrar_menu() {
+    clear
+    echo -e "${C_TITULO}💓 CYBER MUSIC${RESET} ${C_BORDE}[$ENTORNO]${RESET}"
+    echo -e "${C_BORDE}────────────────────────────────────────${RESET}"
+    echo -e "${C_INFO}TEMA:${RESET} $1"
+    echo -e "${C_BORDE}────────────────────────────────────────${RESET}"
+    echo -e "${C_INFO}⌨ CONTROLES:${RESET} [ESPACIO] Pausa | [9/0] Vol | [Q] Salir"
+    echo -e "${C_BORDE}────────────────────────────────────────${RESET}"
+}
+
+buscar_audio() {
+    local query="$1"
+
+    yt-dlp \
+        --default-search "ytsearch1" \
+        --get-title \
+        --get-url \
+        --quiet \
+        "${YTDLP_EXTRA_ARGS[@]}" \
+        -f "bestaudio[acodec=opus]/bestaudio[acodec=aac]/bestaudio" \
+        "$query" > "$TEMP_FILE" 2>/dev/null
+}
+
+play_stream() {
+    local url="$1"
+
+    "$MPV_CMD" "$url" \
+        "${MPV_ARGS[@]}" \
+        --cache=yes \
+        --cache-secs=120
+}
+
+download_and_play() {
+    local query="$1"
+
+    echo -e "${C_OK}⬇ Descargando audio...${RESET}"
+
+    yt-dlp \
+        "${YTDLP_EXTRA_ARGS[@]}" \
+        -f "bestaudio[acodec=opus]/bestaudio[acodec=aac]/bestaudio" \
+        -x \
+        --audio-format mp3 \
+        --audio-quality 0 \
+        -o "$DOWNLOAD_FILE" \
+        --progress \
+        "ytsearch1:$query" 2>&1 | grep -E '^\[download\]'
+
+    if [ -f "$DOWNLOAD_FILE" ]; then
+        echo -e "${C_OK}▶ Reproduciendo...${RESET}"
+        if [ "$MPV_CMD" != "mpv" ]; then
+            # mpv.exe necesita ruta Windows
+            local winpath
+            winpath=$(wslpath -w "$DOWNLOAD_FILE")
+            "$MPV_CMD" "$winpath" "${MPV_ARGS[@]}"
+        else
+            "$MPV_CMD" "$DOWNLOAD_FILE" "${MPV_ARGS[@]}"
+        fi
+        rm -f "$DOWNLOAD_FILE"
+    else
+        echo -e "${C_ALERTA}No se pudo obtener audio.${RESET}"
+    fi
+}
+
+# ===============================
+# MAIN LOOP
+# ===============================
+
+echo -e "${C_OK}Entorno detectado: $ENTORNO | Audio: ${MPV_AO:-auto}${RESET}"
+
+BUSQUEDA="$*"
+
+while true; do
+
+    if [ -z "$BUSQUEDA" ]; then
+        echo -ne "\n${C_TITULO}📡 BUSCAR: ${C_ACCENT}❯ ${RESET}"
+        read -r BUSQUEDA
+        [ -z "$BUSQUEDA" ] && continue
+    fi
+
+    mostrar_menu "$BUSQUEDA"
+    echo -e "${C_INFO}Buscando...${RESET}"
+
+    buscar_audio "$BUSQUEDA"
+
+    if [ -s "$TEMP_FILE" ]; then
+        TITULO=$(sed -n '1p' "$TEMP_FILE")
+        URL=$(sed -n '2p' "$TEMP_FILE")
+        rm -f "$TEMP_FILE"
+
+        mostrar_menu "$TITULO"
+        echo -e "${C_OK}▶ Reproduciendo...${RESET}"
+
+        if ! play_stream "$URL"; then
+            download_and_play "$BUSQUEDA"
+        fi
+    else
+        mostrar_menu "ERROR"
+        echo -e "${C_ALERTA}No se pudo obtener stream.${RESET}"
+        download_and_play "$BUSQUEDA"
+    fi
+
+    BUSQUEDA=""
+    echo -ne "\n${C_TITULO}🛰️ SIGUIENTE: ${C_ACCENT}❯ ${RESET}"
+    read -r BUSQUEDA
+
+done
